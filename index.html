@@ -2813,9 +2813,14 @@ window.addEventListener("beforeunload", e => {
 });
 
 // ---------- Apps Script bridge ----------
-// When PyStudio is opened through the school's Apps Script link, that page shows this
-// app in an iframe and passes calls to the server (which knows the signed-in Google user).
-const bridge = (() => {
+// When PyStudio is opened through the school's Apps Script link, either Apps Script serves this
+// page itself (google.script.run is then available here), or an older "door" page shows it in an
+// iframe and passes calls to the server. Either way the server knows the signed-in Google user.
+const bridge = window.google?.script?.run ? {
+  ready: Promise.resolve(),
+  call: (fn, ...args) => new Promise((resolve, reject) =>
+    google.script.run.withSuccessHandler(resolve).withFailureHandler(e => reject(new Error(e?.message || String(e))))[fn](...args)),
+} : (() => {
   const SCRIPT_ORIGIN = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/;
   const ancestors = [...(location.ancestorOrigins || [])];
   // Apps Script may run the door page in a sandbox whose origin is "null"; accept that

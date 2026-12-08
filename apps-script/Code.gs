@@ -21,9 +21,48 @@ function doGet(e) {
     if (me_().role !== 'teacher') return HtmlService.createHtmlOutput('Teachers only.');
     return HtmlService.createHtmlOutputFromFile('loadtest').setTitle('PyStudio load test');
   }
-  return HtmlService.createHtmlOutputFromFile('index')
+  // The editor is fetched from GitHub by this server and served from here, so students' browsers
+  // never visit github.io (some school filters block it). <exec link>?page=frame is the old way:
+  // a page that shows the GitHub site in a frame.
+  const html = e && e.parameter && e.parameter.page === 'frame' ? null : editorHtml_();
+  return (html ? HtmlService.createHtmlOutput(html) : HtmlService.createHtmlOutputFromFile('index'))
     .setTitle('PyStudio')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+const EDITOR_URL = 'https://abidbkk.github.io/pystudio/index.html';
+const EDITOR_CHUNK = 50000;   // the cache holds at most 100 KB per entry
+
+/** The editor page from GitHub, remembered for 5 minutes (so updates arrive within a few minutes). */
+function editorHtml_() {
+  const cache = CacheService.getScriptCache();
+  const n = +cache.get('ed:n');
+  if (n) {
+    const keys = [];
+    for (let i = 0; i < n; i++) keys.push('ed:' + i);
+    const parts = cache.getAll(keys);
+    if (keys.every(k => parts[k] != null)) return keys.map(k => parts[k]).join('');
+  }
+  try {
+    const r = UrlFetchApp.fetch(EDITOR_URL + '?t=' + Date.now(), { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return null;
+    const html = r.getContentText('UTF-8');
+    const put = { 'ed:n': '' };
+    let i = 0;
+    for (; i * EDITOR_CHUNK < html.length; i++) put['ed:' + i] = html.slice(i * EDITOR_CHUNK, (i + 1) * EDITOR_CHUNK);
+    put['ed:n'] = String(i);
+    cache.putAll(put, 300);
+    return html;
+  } catch (err) {
+    return null;   // GitHub unreachable: fall back to the framed page
+  }
+}
+
+/** Run this once from the editor after updating: it asks for permission to fetch the editor from GitHub. */
+function checkEditor() {
+  CacheService.getScriptCache().remove('ed:n');
+  const html = editorHtml_();
+  Logger.log(html ? `OK: the editor (${Math.round(html.length / 1000)} KB) can be fetched from GitHub.` : 'Could not fetch the editor from GitHub.');
 }
 
 // ---------------------------------------------------------------- one-time setup
