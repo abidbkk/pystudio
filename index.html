@@ -2816,11 +2816,10 @@ window.addEventListener("beforeunload", e => {
 // When PyStudio is opened through the school's Apps Script link, either Apps Script serves this
 // page itself (google.script.run is then available here), or an older "door" page shows it in an
 // iframe and passes calls to the server. Either way the server knows the signed-in Google user.
-const bridge = window.google?.script?.run ? {
-  ready: Promise.resolve(),
-  call: (fn, ...args) => new Promise((resolve, reject) =>
-    google.script.run.withSuccessHandler(resolve).withFailureHandler(e => reject(new Error(e?.message || String(e))))[fn](...args)),
-} : (() => {
+const bridge = (() => {
+  // google.script.run may only appear a moment after the page starts, so it is checked each time.
+  const gsr = () => window.google?.script?.run;
+  let direct = false;
   const SCRIPT_ORIGIN = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/;
   const ancestors = [...(location.ancestorOrigins || [])];
   // Apps Script may run the door page in a sandbox whose origin is "null"; accept that
@@ -2843,12 +2842,13 @@ const bridge = window.google?.script?.run ? {
     // Keep saying hello until the door page answers (it may not be listening yet).
     let tries = 0;
     const hello = () => {
-      if (origin) return;
+      if (origin || direct) return;
+      if (gsr()) { direct = true; onReady(); return; }
       window.parent.postMessage({ pystudio: 1, type: "hello" }, "*");
       if (++tries < 30) setTimeout(hello, 500);
       else {
         $("#acct").classList.remove("hidden");
-        $("#who").textContent = `Sign-in not connected (frames: ${ancestors.join(" › ") || "?"}; replies from: ${[...seen].join(", ") || "none"})`;
+        $("#who").textContent = `Sign-in not connected (frames: ${ancestors.join(" › ") || "?"}; replies from: ${[...seen].join(", ") || "none"}; google: ${typeof window.google})`;
       }
     };
     hello();
@@ -2857,6 +2857,7 @@ const bridge = window.google?.script?.run ? {
     ready,
     call(fn, ...args) {
       return ready.then(() => new Promise((resolve, reject) => {
+        if (direct) return gsr().withSuccessHandler(resolve).withFailureHandler(e => reject(new Error(e?.message || String(e))))[fn](...args);
         const id = ++n;
         calls.set(id, { resolve, reject });
         window.parent.postMessage({ pystudio: 1, type: "call", id, fn, args }, origin === "null" ? "*" : origin);
