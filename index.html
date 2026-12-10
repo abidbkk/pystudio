@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PyStudio</title>
 <script>
+  // If anything fails while the page starts, show it at the bottom of the page so it can be reported.
+  addEventListener("error", e => {
+    const d = document.getElementById("starterr") || document.body?.appendChild(Object.assign(document.createElement("pre"), { id: "starterr" }));
+    if (!d) return;
+    d.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:9999;margin:0;padding:6px 10px;background:#fee;color:#900;font:12px monospace;white-space:pre-wrap;max-height:30vh;overflow:auto";
+    d.textContent += `Error: ${e.message || (e.target && (e.target.src || e.target.href) ? "could not load " + (e.target.src || e.target.href) : "?")}${e.lineno ? ` (line ${e.lineno})` : ""}\n`;
+  }, true);
+</script>
+<script>
   // Light unless this person chose dark with the 🌙 button (remembered in this browser)
   (function () { let t = "light"; try { if (localStorage.getItem("pystudio.theme") === '"dark"') t = "dark"; } catch (e) {} document.documentElement.dataset.theme = t; })();
 </script>
