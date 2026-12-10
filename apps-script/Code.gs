@@ -21,14 +21,60 @@ function doGet(e) {
     if (me_().role !== 'teacher') return HtmlService.createHtmlOutput('Teachers only.');
     return HtmlService.createHtmlOutputFromFile('loadtest').setTitle('PyStudio load test');
   }
-  // The editor is fetched from GitHub by this server and served from here, so students' browsers
-  // never visit github.io (some school filters block it). <exec link>?page=frame is the old way:
-  // a page that shows the GitHub site in a frame.
-  const html = e && e.parameter && e.parameter.page === 'frame' ? null : editorHtml_();
-  return (html ? HtmlService.createHtmlOutput(html) : HtmlService.createHtmlOutputFromFile('index'))
+  // The editor is fetched from GitHub by this server (getEditor) and shown in a frame inside this
+  // page, so students' browsers never visit github.io (the school filter blocks it). It is passed
+  // as data rather than served as this page, because Apps Script can't write a page that large.
+  // <exec link>?page=frame is the old way: a page that shows the GitHub site in a frame.
+  const frame = e && e.parameter && e.parameter.page === 'frame';
+  return (frame ? HtmlService.createHtmlOutputFromFile('index') : HtmlService.createHtmlOutput(LOADER_))
     .setTitle('PyStudio')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
+
+/** Called by the page below: the editor's HTML. */
+function getEditor() {
+  const html = editorHtml_();
+  if (!html) throw new Error('Could not fetch PyStudio from GitHub.');
+  return html;
+}
+
+const LOADER_ = `<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; font: 14px system-ui, sans-serif; color: #555; }
+    iframe { border: 0; width: 100%; height: 100%; display: block; }
+    #msg { position: absolute; top: 40%; width: 100%; text-align: center; }
+  </style>
+</head>
+<body>
+  <div id="msg">Loading PyStudio…</div>
+  <iframe id="app" allow="clipboard-read; clipboard-write"></iframe>
+  <script>
+    const ALLOWED = ["whoAmI", "listFiles", "syncFiles", "listClasses", "shareToClass", "folderOp"];
+    const app = document.getElementById("app"), msg = document.getElementById("msg");
+    google.script.run
+      .withSuccessHandler(html => { app.srcdoc = html; msg.remove(); })
+      .withFailureHandler(err => { msg.textContent = "Could not load PyStudio: " + err.message; })
+      .getEditor();
+    // Pass the editor's save/load requests to the server (same messages as the old door page).
+    const send = m => app.contentWindow.postMessage(Object.assign({ pystudio: 1 }, m), "*");
+    window.addEventListener("message", e => {
+      const m = e.data;
+      if (e.source !== app.contentWindow || !m || m.pystudio !== 1) return;
+      if (m.type === "hello") send({ type: "hello" });
+      else if (m.type === "call") {
+        if (!ALLOWED.includes(m.fn)) return send({ type: "reply", id: m.id, ok: false, error: "Not allowed: " + m.fn });
+        google.script.run
+          .withSuccessHandler(result => send({ type: "reply", id: m.id, ok: true, result }))
+          .withFailureHandler(err => send({ type: "reply", id: m.id, ok: false, error: err.message }))
+          [m.fn].apply(null, m.args || []);
+      }
+    });
+  </script>
+</body>
+</html>`;
 
 const EDITOR_URL = 'https://abidbkk.github.io/pystudio/index.html';
 const EDITOR_CHUNK = 50000;   // the cache holds at most 100 KB per entry
